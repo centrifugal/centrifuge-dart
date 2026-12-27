@@ -17,7 +17,7 @@ class ClientConfig {
     this.headers = const <String, String>{},
     this.tlsSkipVerify = false,
     this.timeout = const Duration(seconds: 10),
-    this.minReconnectDelay = const Duration(milliseconds: 500),
+    this.minReconnectDelay = const Duration(milliseconds: 100),
     this.maxReconnectDelay = const Duration(seconds: 20),
     this.maxServerPingDelay = const Duration(seconds: 10),
     this.name = 'dart',

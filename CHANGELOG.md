@@ -1,3 +1,7 @@
+## [Unreleased]
+
+* The default `minReconnectDelay` is now 100 ms (was 500 ms), so the first reconnect attempt happens after 0.1-0.2 s.
+
 ## [0.21.0]
 
 A stability release. Connection, subscription and token handling were reviewed against a validation harness and against centrifuge-js. The harness covers seeded chaos against a fake server, a real Centrifugo behind fault-injecting proxies, and browsers under dart2js and dart2wasm. Most fixes cover races between reconnects, event listeners calling back into the client, teardown, token refresh, and browser behaviour. Every fix comes with a regression test.
