@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.21.1]
 
 * The default `minReconnectDelay` is now 100 ms (was 500 ms), so the first reconnect attempt happens after 0.1-0.2 s.
 
