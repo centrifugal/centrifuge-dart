@@ -147,6 +147,10 @@ class ClientImpl implements Client {
   Timer? _pingTimer;
   bool _refreshRequired = false;
   int _reconnectAttempts = 0;
+  // Connections in a row that ended with data that can't be decoded.
+  int _badDataAttempts = 0;
+  // Started at each connect.
+  final _connectedFor = Stopwatch();
   int _pingInterval = 0;
   bool _sendPong = false;
   // Identifies the current connect attempt. Bumped when an attempt starts and
@@ -254,6 +258,7 @@ class ClientImpl implements Client {
     }
     state = State.connecting;
     _reconnectAttempts = 0;
+    _badDataAttempts = 0;
     final attemptId = _connectAttemptId;
     final event = ConnectingEvent(
       connectingCodeConnectCalled,
@@ -505,9 +510,13 @@ class ClientImpl implements Client {
     required int code,
     required String reason,
     required bool reconnect,
+    bool badData = false,
   }) async {
     if (state == State.disconnected) {
       return;
+    }
+    if (state == State.connected) {
+      _countBadData(badData);
     }
     final attemptId = ++_connectAttemptId;
     // Captured before any event: a listener may start a new attempt, whose
@@ -590,6 +599,19 @@ class ClientImpl implements Client {
     }
     await transport?.close();
     await connectingTransport?.close();
+  }
+
+  // A faulty server can send data that can't be decoded after every connect,
+  // which alone starts the reconnect delay from the minimum: it grows while
+  // connections keep ending this way. Called when an established connection ends.
+  void _countBadData(bool badData) {
+    if (!badData || _connectedFor.elapsed > _config.maxReconnectDelay) {
+      _badDataAttempts = 0;
+    }
+    if (badData) {
+      _reconnectAttempts = max(_reconnectAttempts, _badDataAttempts);
+      _badDataAttempts++;
+    }
   }
 
   // An exception while handling a push, e.g. a delta publication that can't be
@@ -720,13 +742,26 @@ class ClientImpl implements Client {
           _errorController.add(event);
           // Not after an error listener disconnected or started a new attempt.
           if (attemptId != _connectAttemptId) return;
+          _processDisconnect(
+            code: connectingCodeTransportClosed,
+            reason: "connection closed",
+            reconnect: true,
+          );
+        },
+        onBadData: (error) {
+          if (attemptId != _connectAttemptId) return;
+          final event = ErrorEvent(TransportError(error));
+          _errorController.add(event);
+          // Not after an error listener disconnected or started a new attempt.
+          if (attemptId != _connectAttemptId) return;
           // The connection can't be trusted after data that isn't the protocol,
           // also while connecting: close it and reconnect now rather than after
           // the connect timeout.
           _processDisconnect(
             code: connectingCodeTransportClosed,
-            reason: "connection closed",
+            reason: "bad data",
             reconnect: true,
+            badData: true,
           );
         },
         onDone: (code, reason, reconnect) {
@@ -823,6 +858,9 @@ class ClientImpl implements Client {
       state = State.connected;
       _client = result.client;
       _reconnectAttempts = 0;
+      _connectedFor
+        ..reset()
+        ..start();
 
       // Timers are armed before the connected event, so a listener tearing
       // the connection down cancels them.
