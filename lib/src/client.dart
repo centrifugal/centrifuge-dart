@@ -1091,11 +1091,20 @@ class ClientImpl implements Client {
   /// Resolve a client-side subscription for a push: by numeric channel ID
   /// when channel compaction is in use (the push then has no channel name),
   /// by channel name otherwise.
+  ///
+  /// The server allows one subscription per channel. While a server-side one
+  /// has it, pushes belong to that one unless the client-side one is
+  /// subscribed: the app may only keep an object for the channel.
   SubscriptionImpl? _subscriptionForPush(String channel, int id) {
     if (id > 0) {
       return _subscriptionsById[id];
     }
-    return _subscriptions[channel];
+    final subscription = _subscriptions[channel];
+    if (subscription?.state != SubscriptionState.subscribed &&
+        _serverSubs.containsKey(channel)) {
+      return null;
+    }
+    return subscription;
   }
 
   void _handlePub(String channel, protocol.Publication pub, int id) {
@@ -1182,7 +1191,7 @@ class ClientImpl implements Client {
   }
 
   void _handleUnsubscribe(String channel, protocol.Unsubscribe unsubscribe) {
-    final subscription = _subscriptions[channel];
+    final subscription = _subscriptionForPush(channel, 0);
     if (subscription != null) {
       if (subscription.state != SubscriptionState.subscribed) {
         // It ends a previous subscription, e.g. one that raced unsubscribe()
