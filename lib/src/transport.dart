@@ -91,7 +91,6 @@ class Transport implements GeneratedMessageSender {
   final CommandEncoder _commandEncoder;
   final ReplyDecoder _replyDecoder;
   final TransportConfig _config;
-  Function? _onError;
   bool _closed = false;
   // The socket stream ended.
   bool _done = false;
@@ -99,9 +98,9 @@ class Transport implements GeneratedMessageSender {
   Future<void> open(
     void Function(Push push, bool isPing) onPush, {
     Function? onError,
+    void Function(Object error)? onBadData,
     void Function(int code, String reason, bool shouldReconnect)? onDone,
   }) async {
-    _onError = onError;
     final socketFuture = _socketBuilder();
     final WebSocketChannel socket;
     try {
@@ -125,7 +124,7 @@ class Transport implements GeneratedMessageSender {
     }
     _socket = socket;
     socket.stream.listen(
-      _onData(onPush),
+      _onData(onPush, onBadData),
       onError: onError,
       onDone: _onDone(onDone),
     );
@@ -326,16 +325,17 @@ class Transport implements GeneratedMessageSender {
     };
   }
 
-  void Function(dynamic) _onData(void Function(Push push, bool isPing) onPush) {
+  void Function(dynamic) _onData(
+    void Function(Push push, bool isPing) onPush,
+    void Function(Object error)? onBadData,
+  ) {
     return (dynamic input) {
-      final List<Reply> replies;
+      final replies = <Reply>[];
+      Object? badData;
       try {
-        replies = _replyDecoder.convert(input as List<int>);
+        _replyDecoder.convert(input as List<int>, replies);
       } catch (e) {
-        if (_onError != null) {
-          _onError!(e);
-        }
-        return;
+        badData = e;
       }
       for (final reply in replies) {
         if (reply.id > 0) {
@@ -343,6 +343,9 @@ class Transport implements GeneratedMessageSender {
         } else {
           onPush(reply.push, !reply.hasPush());
         }
+      }
+      if (badData != null) {
+        onBadData?.call(badData);
       }
     };
   }
